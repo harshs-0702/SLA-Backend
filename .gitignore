@@ -1,0 +1,14 @@
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Firebase credentials
+serviceAccountKey.json
+serviceAccount*.json
+
+# Dependencies
+node_modules/
+
+# Logs
+*.log
