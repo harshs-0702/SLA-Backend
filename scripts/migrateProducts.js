@@ -23,6 +23,7 @@ const MAIN_CATALOG = [
   { id: 16, name: "Shiv Parivar", desc: "Wall Art • Custom Design", price: "₹30,000", img: "/assets/images/mahadev.png" },
   { id: 17, name: "Hanuman Ji", desc: "Temple Work • 3ft+", price: "₹18,000", img: "/assets/images/Hanuman ji.webp" },
   { id: 18, name: "Buddha Statue", desc: "Decor Art • Smooth Finish", price: "₹12,000", img: "/assets/images/Ram_darbar.jpg" },
+
 ];
 
 // Exact records from SLA1/marvales.statue/src/api/category.js
