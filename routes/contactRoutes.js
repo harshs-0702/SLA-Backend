@@ -15,12 +15,34 @@ function escapeHtml(value) {
     .replace(/'/g, "&#39;");
 }
 
-async function sendInquiryNotification({ id, name, email, phone, message }) {
+function getSafeErrorType(error) {
+  const code = error?.code;
+  if (typeof code === "string" && /^[A-Z0-9_]{1,40}$/.test(code)) {
+    return code;
+  }
+
+  const name = error?.name;
+  return typeof name === "string" && /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(name)
+    ? name
+    : "UnknownError";
+}
+
+function getEmailConfig() {
   const gmailUser = process.env.GMAIL_USER?.trim();
   const gmailPass = process.env.GMAIL_APP_PASSWORD?.trim();
   const receiverEmail = process.env.CONTACT_RECEIVER_EMAIL?.trim();
+  return {
+    gmailUser,
+    gmailPass,
+    receiverEmail,
+    configured: Boolean(gmailUser && gmailPass && receiverEmail),
+  };
+}
 
-  if (!gmailUser || !gmailPass || !receiverEmail) {
+async function sendInquiryNotification({ id, name, email, phone, message }) {
+  const { gmailUser, gmailPass, receiverEmail, configured } = getEmailConfig();
+
+  if (!configured) {
     console.warn("[Contact Email] Skipped: missing email configuration", {
       inquiryId: id,
     });
@@ -34,6 +56,9 @@ async function sendInquiryNotification({ id, name, email, phone, message }) {
         user: gmailUser,
         pass: gmailPass,
       },
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
+      socketTimeout: 15000,
     });
 
     const safeId = escapeHtml(id);
@@ -75,22 +100,32 @@ async function sendInquiryNotification({ id, name, email, phone, message }) {
 
     console.log("[Contact Email] Notification sent", {
       inquiryId: id,
-      messageId: info.messageId,
     });
 
     return { sent: true, status: "sent" };
   } catch (emailErr) {
     console.error("[Contact Email] Delivery failed", {
       inquiryId: id,
-      error: emailErr.message,
+      errorType: getSafeErrorType(emailErr),
+      message: "Email delivery failed",
     });
     return { sent: false, status: "failed" };
   }
 }
 
 router.post("/", async (req, res) => {
+  const startTime = Date.now();
+  const endpoint = "/api/contact";
+
   try {
     if (!req.body || typeof req.body !== "object") {
+      console.warn("[Contact API]", {
+        method: req.method,
+        endpoint,
+        status: 400,
+        durationMs: Date.now() - startTime,
+        error: "Missing request body",
+      });
       return res.status(400).json({
         success: false,
         message: "Request body is required",
@@ -110,6 +145,13 @@ router.post("/", async (req, res) => {
     const cleanMessage = typeof message === "string" ? message.trim() : "";
 
     if (!cleanName || !cleanEmail || !cleanPhone || !cleanMessage) {
+      console.warn("[Contact API]", {
+        method: req.method,
+        endpoint,
+        status: 400,
+        durationMs: Date.now() - startTime,
+        error: "Missing required fields",
+      });
       return res.status(400).json({
         success: false,
         message: "All fields (name, email, phone, message) are required",
@@ -117,6 +159,13 @@ router.post("/", async (req, res) => {
     }
 
     if (!EMAIL_REGEX.test(cleanEmail)) {
+      console.warn("[Contact API]", {
+        method: req.method,
+        endpoint,
+        status: 400,
+        durationMs: Date.now() - startTime,
+        error: "Invalid email format",
+      });
       return res.status(400).json({
         success: false,
         message: "Please provide a valid email address",
@@ -131,22 +180,53 @@ router.post("/", async (req, res) => {
       createdAt: FieldValue.serverTimestamp(),
     });
 
-    const emailNotification = await sendInquiryNotification({
-      id: docRef.id,
-      name: cleanName,
-      email: cleanEmail,
-      phone: cleanPhone,
-      message: cleanMessage,
+    const { configured } = getEmailConfig();
+    const emailNotification = configured
+      ? { sent: false, status: "pending" }
+      : { sent: false, status: "skipped" };
+
+    console.log("[Contact API]", {
+      method: req.method,
+      endpoint,
+      status: 200,
+      durationMs: Date.now() - startTime,
+      inquiryId: docRef.id,
+      emailStatus: emailNotification.status,
     });
 
-    return res.status(200).json({
+    res.status(200).json({
       success: true,
       message: "Inquiry submitted successfully",
       id: docRef.id,
       emailNotification,
     });
+
+    if (configured) {
+      sendInquiryNotification({
+        id: docRef.id,
+        name: cleanName,
+        email: cleanEmail,
+        phone: cleanPhone,
+        message: cleanMessage,
+      }).catch((unhandledErr) => {
+        console.error("[Contact Email] Unexpected background error", {
+          inquiryId: docRef.id,
+          errorType: getSafeErrorType(unhandledErr),
+          message: "Email notification failed unexpectedly",
+        });
+      });
+    }
+
+    return;
   } catch (err) {
-    console.error("Contact submission error:", err.message);
+    console.error("[Contact API Error]", {
+      method: req.method,
+      endpoint,
+      status: 500,
+      durationMs: Date.now() - startTime,
+      errorType: getSafeErrorType(err),
+      message: "Contact submission failed",
+    });
 
     return res.status(500).json({
       success: false,

@@ -26,6 +26,8 @@ const MAIN_CATALOG = [
 
 ];
 
+
+
 // Exact records from SLA1/marvales.statue/src/api/category.js
 const CATEGORY_CATALOG = {
   "Ganesh Moorti": [
